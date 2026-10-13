@@ -110,18 +110,19 @@ def get_u_dice_loss_errors_only(class_weights=(0., 1.), use_mask=True, alpha=1.0
         y_true = tf.cast(y_true, tf.float32)
         y_pred = tf.cast(y_pred, tf.float32)
         
-        # 2. Compute and apply the spatial exclusion mask
-        if use_mask:
-            mask = tf.reduce_sum(y_true, axis=-1)
-            mask = tf.cast(mask > 0, dtype=tf.float32)
-            mask = tf.expand_dims(mask, axis=-1)
-            y_true = y_true * mask
-            y_pred = y_pred * mask
-
-        # 3. Compute continuous True Positives, False Positives, and False Negatives
+        # 2. Compute continuous True Positives, False Positives, and False Negatives
         tp = y_true * y_pred
         fp = (1.0 - y_true) * y_pred
         fn = y_true * (1.0 - y_pred)
+        
+        # 3. Compute and apply the spatial exclusion mask
+        if use_mask:
+            mask = tf.cast(tf.reduce_sum(y_true, axis=-1) > 0, tf.float32)
+            mask = tf.expand_dims(mask, axis=-1)
+            
+            tp = tp * mask
+            fp = fp * mask
+            fn = fn * mask
 
         # 4. Apply Uncertainty SPATIAL Weight ONLY to Errors (FP and FN)
         if sigma is not None:
@@ -135,7 +136,7 @@ def get_u_dice_loss_errors_only(class_weights=(0., 1.), use_mask=True, alpha=1.0
                 dice_weight_map = (1.0 + sigma) ** alpha
                 
             # Expand dimensions to broadcast against the class channel: (B, H, W) -> (B, H, W, 1)
-            dice_weight_map = tf.expand_dims(tf.cast(dice_weight_map, tf.float32), axis=-1)
+            dice_weight_map = tf.expand_dims(dice_weight_map, axis=-1)
             
             # Weight FP and FN spatially, leaving TP unweighted
             fp = fp * dice_weight_map
