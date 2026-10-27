@@ -162,20 +162,29 @@ class FigureGenerator:
                   f"(Baseline F1: {f1_b:.4f}, Target F1: {f1_t:.4f})")
             
         # Return just the indices of the top results
-        return [item[0] for item in deltas[:top_k]]        
-            
+        return [item[0] for item in deltas[:top_k]]   
+
     def generate_figure(self, patch_idx: int, save_path: Union[str, Path], 
                         strategy: str = 'median', n_rows: int = None, n_cols: int = None):
         """
         Generates the figure using the specified aggregation strategy.
         Valid strategies: 'median', 'soft_vote', 'hard_vote'.
         """
+        # Configure standard IEEE fonts (sans-serif) and clean sizes
+        plt.rcParams.update({
+            'font.family': 'sans-serif',
+            'font.sans-serif': ['Helvetica', 'Arial', 'DejaVu Sans'],
+            'axes.labelsize': 9,
+            'axes.titlesize': 9,
+            'xtick.labelsize': 8,
+            'ytick.labelsize': 8,
+        })
+        
         # Calculate required plots (Input + Ground Truth + 1 for each experiment)
         total_plots = len(self.experiment_map) + 2
         
         # 1. Dynamic Grid Calculation
         if n_rows is None and n_cols is None:
-            # Default logic: Use 1 row for small comparisons, 2 rows for larger ones
             n_rows = 2 if total_plots > 4 else 1
             n_cols = math.ceil(total_plots / n_rows)
         elif n_cols is None:
@@ -183,51 +192,56 @@ class FigureGenerator:
         elif n_rows is None:
             n_rows = math.ceil(total_plots / n_cols)
         
-        fig, axes = plt.subplots(n_rows, n_cols, figsize=(3 * n_cols, 3.5 * n_rows))
+        # GRSL double-column maximum width layout (~7.16 inches)        
+        fig, axes = plt.subplots(
+            n_rows, n_cols, 
+            figsize=(7.16, 3.6), 
+            constrained_layout=True
+        )
         
-        # Flatten axes array for easy sequential access (handles 1D and 2D arrays)
         axes_flat = axes.flatten() if isinstance(axes, np.ndarray) else [axes]
         
-        # 2. Load Input and Ground Truth
-        x_patch = np.load(self.x_path, mmap_mode='r')[patch_idx].astype(np.float32) # For compatibility with matplotlib
+        # 2. Prepare titles and labels
+        raw_titles = ['Input', 'Ground Truth'] + list(self.experiment_map.keys())
+        labels = [f"({chr(97+i)}) {title}" for i, title in enumerate(raw_titles)]
+        
+        # 3. Load Input and Ground Truth patches
+        x_patch = np.load(self.x_path, mmap_mode='r')[patch_idx].astype(np.float32)
         y_patch = np.load(self.y_path, mmap_mode='r')[patch_idx]
         
         axes_flat[0].imshow(x_patch, cmap='gray')
-        axes_flat[0].set_title('Input', fontsize=12)
-        
         axes_flat[1].imshow(y_patch, cmap='gray')
-        axes_flat[1].set_title('Ground Truth', fontsize=12)
         
-        # 3. Iterate through injected experiments
+        # 4. Iterate through injected experiments
         current_plot_idx = 2
         for title, exp_name in self.experiment_map.items():
             ax = axes_flat[current_plot_idx]
             try:
-                # Dispatch to the correct strategy
                 if strategy == 'median':
                     pred_patch = self._get_median_patch(exp_name, patch_idx)
-                # soft vote or hard vote
                 else:
                     pred_patch = self._get_ensemble_patch(exp_name, patch_idx, strategy)
                     
                 ax.imshow(pred_patch, cmap='gray')
-                ax.set_title(title, fontsize=12)
             except Exception as e:
                 print(f"Skipping '{title}': {e}")
-                ax.set_title(f"{title} (Error)", fontsize=12)
+                labels[current_plot_idx] = f"{labels[current_plot_idx]} (Error)"
                 
             current_plot_idx += 1
             
-        # 4. Clean up axes and hide unused subplots
+        # 5. Clean axes, apply text labels uniformly, and hide unused subplots
+        label_y_offset = -0.03
         for i, ax in enumerate(axes_flat):
-            ax.axis('off')
-            # Hide empty subplots if the grid has more slots than total_plots
-            if i >= total_plots:
+            if i < total_plots:
+                ax.axis('off')
+                ax.text(0.5, label_y_offset, labels[i], transform=ax.transAxes, 
+                        ha='center', va='top', fontsize=9)
+            else:
                 ax.set_visible(False)
-        
-        # 5. Save and show figure
-        plt.tight_layout()
+                
+        # 6. Save and show figure
+        save_path = Path(save_path)
         plt.savefig(save_path, dpi=300, bbox_inches='tight', pad_inches=0.05)
         print(f"Figure successfully saved to: {save_path}")
         plt.show() # Uncomment to plot figure in the window
-        plt.close(fig) # Close figure  
+        plt.close(fig) # Close figure          
