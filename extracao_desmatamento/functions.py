@@ -65,7 +65,7 @@ class PatchProcessor:
         self.global_max_train = np.max(maxs, axis=0)
         print(f"Global Stats - Min: {self.global_min_train}, Max: {self.global_max_train}")
         
-    def process_split(self, split_name='train', nodata_value=0,
+    def process_split(self, split_name='train', min_object_ratio=0.02, nodata_value=0,
                       preprocessed_path=None):
         """Pass 2: Preprocess, extract patches, normalize and filter."""
         # First calculate global min and max in training set
@@ -106,7 +106,7 @@ class PatchProcessor:
             
             # 1. Preprocess Y: Early Fusion logic
             # Combine labels (T1 info injected into T2)
-            y_combined = preprocess_reference_t2_nobuffer(yt1, yt2)
+            y_combined = preprocess_reference_t2(yt1, yt2)
             if preprocessed_path:
                 base_preprocessed = Path(preprocessed_path)
                 split_prep = base_preprocessed / split_name
@@ -124,11 +124,11 @@ class PatchProcessor:
             
             # 4. Filter Patches
             if split_name in ['train', 'valid']:
-                object_indexes = IndexesFinder(y_p).object_patches(threshold=0.02,
+                object_indexes = IndexesFinder(y_p).object_patches(threshold=min_object_ratio,
                                                                    target_class=1)
                 x_p, y_p, coords = x_p[object_indexes], y_p[object_indexes], coords[object_indexes] # By Object
                 
-                nodataless_indexes = IndexesFinder(x_p).nodataless_patches(nodata_value=0,
+                nodataless_indexes = IndexesFinder(x_p).nodataless_patches(nodata_value=nodata_value,
                                                                            nodata_tolerance=0)
                 x_p, y_p, coords = x_p[nodataless_indexes], y_p[nodataless_indexes], coords[nodataless_indexes] # By Nodataless
             
